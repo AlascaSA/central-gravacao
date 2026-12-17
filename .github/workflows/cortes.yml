@@ -26,9 +26,12 @@ jobs:
       - run: python3 -m pip install -q -U yt-dlp cryptography requests numpy pillow opencv-python-headless
       - name: fase
         run: echo "F=${{ inputs.fase || (github.event_name == 'push' && '$(cut -d" " -f1 cortes/disparo)') || 'ouvir' }}" >> $GITHUB_ENV
+      - name: quantos
+        if: github.event_name == 'push'
+        run: awk '$1=="ouvir" && $2<100 {print "QUANTOS=" $2}' cortes/disparo >> $GITHUB_ENV
       - run: python3 cortes/robo.py "$F"
         env:
-          QUANTOS: ${{ inputs.quantos || '6' }}
+          QUANTOS: ${{ inputs.quantos || env.QUANTOS || '6' }}
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
           GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
       - name: trancar as provas

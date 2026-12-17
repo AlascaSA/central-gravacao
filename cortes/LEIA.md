@@ -12,4 +12,4 @@ Plano: `{"lixeira":[ids], "videos":[{"id","titulo","yt","cortes":[{"manter":[12,
 - A conta do robô cria e edita no Drive, mas não apaga: `lixeira` só renomeia para "APAGAR - ..." (quem apaga é gente), e corte com `"refazer":true` é regravado por cima.
 - `abrir-provas.sh RUN pasta` abre as falas e os quadros de uma rodada (vêm trancados: o repositório e o log são públicos; imprimir só contagens).
 - O YouTube recusa download na nuvem: a fonte é o arquivo do Drive; o canal só dá título, views e os shorts já publicados.
-- No ramo `robo-cortes`, mudar `cortes/disparo` ("ouvir N" ou "montar N") dispara a fase.
+- No ramo `robo-cortes`, mudar `cortes/disparo` ("ouvir QUANTOS HORA" ou "montar HORA", com a hora só para o arquivo mudar) dispara a fase.
