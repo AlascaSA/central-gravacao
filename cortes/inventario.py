@@ -59,7 +59,7 @@ def arvore(tok, raiz):
 def canal():
     v = []
     for aba in ("videos", "streams"):   # shorts já são cortes: ficam fora da fonte
-        r = subprocess.run(["yt-dlp", "--flat-playlist", "-j", "https://www.youtube.com/channel/%s/%s" % (CANAL, aba)],
+        r = subprocess.run(["yt-dlp", "--extractor-args", "youtube:lang=pt", "--flat-playlist", "-j", "https://www.youtube.com/channel/%s/%s" % (CANAL, aba)],
                            capture_output=True, text=True)
         for l in r.stdout.splitlines():
             d = json.loads(l)
@@ -71,7 +71,7 @@ def canal():
 
 def titulos_shorts():
     """Só os títulos: o que já virou corte não se repete."""
-    r = subprocess.run(["yt-dlp", "--flat-playlist", "--print", "title", "https://www.youtube.com/channel/%s/shorts" % CANAL],
+    r = subprocess.run(["yt-dlp", "--extractor-args", "youtube:lang=pt", "--flat-playlist", "--print", "title", "https://www.youtube.com/channel/%s/shorts" % CANAL],
                        capture_output=True, text=True)
     return [l for l in r.stdout.splitlines() if l.strip()]
 
