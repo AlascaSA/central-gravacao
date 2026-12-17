@@ -3,13 +3,11 @@ import json, os, re, subprocess, wave
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
-from ia import _norm as _n
+from ouvir import _norm as _n
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 L, A = 1080, 1920
 BASE_LEGENDA = 1222          # base da linha: medida nos cortes publicados e mantida por ele
-MULETA_INICIO = {"entao", "e", "mas", "bom", "olha", "ai", "ta", "ne", "ok", "agora", "muito", "bem", "so", "ora", "veja"}
-MULETA_FIM = {"ta", "ne", "certo", "beleza", "ok", "tudo", "bem", "combinado"}
 
 
 def rodar(*c):
@@ -45,14 +43,26 @@ def energia(pcm, passo=480):
 
 
 # ------------------------------------------------------------------ corte
-def segmentos(pal, fr, manter, env):
-    """Frases mantidas viram trechos do vídeo, com a fronteira encaixada no som e as pausas mortas fora."""
-    idx = [j for n in manter for j in range(fr[n]["i"], fr[n]["f"] + 1)]
-    while len(idx) > 12 and _n(pal[idx[0]]["w"]) in MULETA_INICIO and (
-            pal[idx[1]]["a"] - pal[idx[0]]["b"] > 0.04 or pal[idx[0]]["w"].endswith(",")):
-        idx.pop(0)
-    while len(idx) > 12 and _n(pal[idx[-1]]["w"]) in MULETA_FIM and re.search(r"[.!?,]$", pal[idx[-2]]["w"]):
-        idx.pop()
+def palavras(pal, fr, manter):
+    """`manter` = números de frase, ou [número, "de estas palavras", "até estas"] para usar só um pedaço dela (null = ponta da frase)."""
+    idx = []
+    for m in manter:
+        n, de, ate = (m + [None, None])[:3] if isinstance(m, list) else (m, None, None)
+        js = list(range(fr[n]["i"], fr[n]["f"] + 1))
+
+        def acha(txt, fim):
+            alvo = [_n(x) for x in txt.split()]
+            ks = [k for k in range(len(js) - len(alvo) + 1) if [_n(pal[j]["w"]) for j in js[k:k + len(alvo)]] == alvo]
+            if len(ks) != 1:
+                raise ValueError("frase %d: ponta aparece %d vezes" % (n, len(ks)))
+            return ks[0] + (len(alvo) if fim else 0)
+        x, y = acha(de, False) if de else 0, acha(ate, True) if ate else len(js)
+        idx += js[x:y]
+    return idx
+
+
+def segmentos(pal, idx, env):
+    """Palavras mantidas viram trechos do vídeo, com a fronteira encaixada no som e as pausas mortas fora."""
     lo, hi = int(pal[idx[0]]["a"] * 100) - 300, int(pal[idx[-1]]["b"] * 100) + 300
     jan = env[max(0, lo):hi]
     lim = max(np.percentile(jan, 8) * 3.2, np.percentile(jan, 90) * 0.06)
@@ -97,7 +107,7 @@ def segmentos(pal, fr, manter, env):
             a = limpo[-1][1]
         if b - a > 0.12:
             limpo.append((a, b, g))
-    return limpo, idx
+    return limpo
 
 
 # --------------------------------------------------------------- enquadrar

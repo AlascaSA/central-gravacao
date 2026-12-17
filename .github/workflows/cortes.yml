@@ -1,33 +1,44 @@
 name: Cortes do Jaylton
 
-# Todo dia pega dois vídeos longos do Drive (um recente, um dos mais vistos), tira os melhores
-# cortes e devolve no Drive, em "08. Cortes do robô", com os textos de cada rede na descrição.
-# Nada é postado em rede nenhuma. Este log é público: só contagens.
+# ouvir: todo dia transcreve os vídeos longos novos do Drive e deixa as falas prontas para o Claude escolher.
+# montar: monta os cortes dos planos que o Claude deixou no Drive e sobe em "08. Cortes do robô".
+# Nada é postado em rede nenhuma. Log e artefato deste repositório são públicos: o log só conta, e as provas saem trancadas.
 on:
   schedule:
     - cron: '20 7 * * *'     # 4h20 em Brasília
   workflow_dispatch:
     inputs:
-      quantos:
-        description: "quantos vídeos nesta rodada"
-        default: "2"
+      fase: { type: choice, options: [montar, ouvir], default: montar }
+      quantos: { description: "quantos vídeos ouvir", default: "6" }
   push:
     branches: [robo-cortes]
-    paths: ['cortes/teste.txt']
+    paths: ['cortes/disparo']
 
 concurrency: { group: cortes, cancel-in-progress: false }
 
 jobs:
-  cortar:
+  cortes:
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - run: python3 -m pip install -q -U yt-dlp cryptography requests numpy pillow opencv-python-headless
-      - run: python3 cortes/robo.py
+      - name: fase
+        run: echo "F=${{ inputs.fase || (github.event_name == 'push' && '$(cut -d" " -f1 cortes/disparo)') || 'ouvir' }}" >> $GITHUB_ENV
+      - run: python3 cortes/robo.py "$F"
         env:
-          QUANTOS: ${{ inputs.quantos || (github.event_name == 'push' && '1') || '2' }}
-          MODELO_FORTE: ${{ github.event_name == 'push' && 'openai/gpt-oss-20b' || '' }}   # teste do caminho: não gasta a cota do forte
+          QUANTOS: ${{ inputs.quantos || '6' }}
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
           GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
+      - name: trancar as provas
+        if: always()
+        run: |
+          tar czf p.tgz provas 2>/dev/null || exit 0
+          openssl rand -hex 32 > k
+          openssl enc -aes-256-cbc -pbkdf2 -in p.tgz -out provas.enc -pass file:k
+          openssl pkeyutl -encrypt -pubin -inkey cortes/chave-publica.pem -pkeyopt rsa_padding_mode:oaep -in k -out provas.key
+          rm -f k p.tgz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: provas, path: "provas.enc\nprovas.key", retention-days: 5, if-no-files-found: ignore }
