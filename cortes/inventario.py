@@ -48,7 +48,7 @@ def arvore(tok, raiz):
         lote, fila = fila[:40], fila[40:]
         pais = " or ".join("'%s' in parents" % i for i in lote)
         for f in listar(tok, "(%s) and trashed=false and (mimeType='application/vnd.google-apps.folder' or mimeType contains 'video/')" % pais,
-                        "id,name,mimeType,size,parents,videoMediaMetadata"):
+                        "id,name,mimeType,size,parents,createdTime,videoMediaMetadata"):
             if f["mimeType"].endswith(".folder"):
                 fila.append(f["id"])
             else:
@@ -67,6 +67,13 @@ def canal():
                 v.append({"id": d["id"], "titulo": d.get("title"), "dur": float(d["duration"]),
                           "views": d.get("view_count"), "aba": aba})
     return v
+
+
+def titulos_shorts():
+    """Só os títulos: o que já virou corte não se repete."""
+    r = subprocess.run(["yt-dlp", "--flat-playlist", "--print", "title", "https://www.youtube.com/channel/%s/shorts" % CANAL],
+                       capture_output=True, text=True)
+    return [l for l in r.stdout.splitlines() if l.strip()]
 
 
 def casar(yt, arquivos):

@@ -1,0 +1,32 @@
+name: Cortes do Jaylton
+
+# Todo dia pega dois vídeos longos do Drive (um recente, um dos mais vistos), tira os melhores
+# cortes e devolve no Drive, em "08. Cortes do robô", com os textos de cada rede na descrição.
+# Nada é postado em rede nenhuma. Este log é público: só contagens.
+on:
+  schedule:
+    - cron: '20 7 * * *'     # 4h20 em Brasília
+  workflow_dispatch:
+    inputs:
+      quantos:
+        description: "quantos vídeos nesta rodada"
+        default: "2"
+  push:
+    branches: [robo-cortes]
+    paths: ['cortes/teste.txt']
+
+concurrency: { group: cortes, cancel-in-progress: false }
+
+jobs:
+  cortar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - run: python3 -m pip install -q -U yt-dlp cryptography requests numpy pillow opencv-python-headless
+      - run: python3 cortes/robo.py
+        env:
+          QUANTOS: ${{ inputs.quantos || (github.event_name == 'push' && '1') || '2' }}
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
