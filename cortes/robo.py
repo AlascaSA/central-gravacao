@@ -243,7 +243,7 @@ def fase_montar(raiz, guarda, estado):
                         prontos.append(c["titulo"])
                         estado["cortes"].append({"titulo": c["titulo"], "origem": pv["id"], "dur": r["dur"], "dia": agora.strftime("%Y-%m-%d")})
                         gravar(guarda, "estado.json", estado)
-                        prova(saida, "%03d" % len(estado["cortes"]), r, tmp)
+                        prova(saida, "%03d" % (len([x for x in os.listdir(PROVAS) if x.endswith(".jpg")]) + 1), r, tmp)
                         print("corte: %.0f s, %d emendas, %d planos, %s" % (r["dur"], r["emendas"], r["planos"], r["tipos"]), flush=True)
             except Exception as x:
                 ok = False
