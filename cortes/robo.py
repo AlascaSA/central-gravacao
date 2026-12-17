@@ -74,7 +74,11 @@ def baixar(i, destino):
 
 
 def subir(arq, meta):
-    r = drive("POST", SUBIR, params={"uploadType": "resumable"}, json=meta, cab={"X-Upload-Content-Type": "video/mp4"})
+    """Corte refeito entra por cima do arquivo antigo: a conta do robô não pode apagar nada neste Drive."""
+    f = achar(meta["parents"][0], meta["name"])
+    url = SUBIR + "/" + f["id"] if f else SUBIR
+    r = drive("PATCH" if f else "POST", url, params={"uploadType": "resumable"}, json={k: v for k, v in meta.items() if not f or k != "parents"},
+              cab={"X-Upload-Content-Type": "video/mp4"})
     with open(arq, "rb") as f:
         requests.put(r.headers["Location"], data=f, headers={"Content-Type": "video/mp4"}, timeout=1200).raise_for_status()
 
@@ -204,14 +208,14 @@ def fase_montar(raiz, guarda, estado):
             continue
         plano = drive("GET", API + "/" + p["id"], params={"alt": "media"}).json()
         for i in plano.get("lixeira", []):        # só cortes feitos por este robô
-            m = drive("GET", API + "/" + i, params={"fields": "properties,trashed"}).json()
+            m = drive("GET", API + "/" + i, params={"fields": "name,properties,trashed"}).json()
             if (m.get("properties") or {}).get("robo") == "cortes" and not m["trashed"]:
-                drive("PATCH", API + "/" + i, json={"trashed": True})
+                drive("PATCH", API + "/" + i, json={"name": "APAGAR - " + re.sub("^APAGAR - ", "", m["name"]), "properties": {"secao": None}})
         ok = True
         for pv in plano["videos"]:
             e = estado["videos"].setdefault(pv["id"], {})
             prontos = e.setdefault("cortes", [])
-            faltam = [c for c in pv["cortes"] if c["titulo"] not in prontos]
+            faltam = [c for c in pv["cortes"] if c["titulo"] not in prontos or c.get("refazer")]
             if not faltam:
                 continue
             try:
@@ -233,6 +237,9 @@ def fase_montar(raiz, guarda, estado):
                         nome = re.sub(r'[\\/:*?"<>|]+', "", c["titulo"]).strip()
                         subir(saida, {"name": nome + ".mp4", "parents": [destino], "description": descricao(c, pv, int(seg[0][0])),
                                       "properties": {"secao": "corte", "robo": "cortes", "origem": pv["id"]}})
+                        if c["titulo"] in prontos:
+                            estado["cortes"] = [x for x in estado["cortes"] if (x["titulo"], x["origem"]) != (c["titulo"], pv["id"])]
+                            prontos.remove(c["titulo"])
                         prontos.append(c["titulo"])
                         estado["cortes"].append({"titulo": c["titulo"], "origem": pv["id"], "dur": r["dur"], "dia": agora.strftime("%Y-%m-%d")})
                         gravar(guarda, "estado.json", estado)
