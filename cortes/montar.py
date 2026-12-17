@@ -142,18 +142,42 @@ def analisar(video, seg, info, fps):
         for im in _ler_quadros(video, a, int(round((b - a) * fps)), info["w"], info["h"], fps, (w, h)):
             p = cv2.resize(im, (64, 36), interpolation=cv2.INTER_AREA).astype(np.int16)
             if ant is None or np.abs(p - ant).mean() > 22:
-                at = {"ini": q, "seg": s, "novo_seg": ant is None, "rostos": [], "img": p, "arte": []}
+                at = {"ini": q, "seg": s, "novo_seg": ant is None, "rostos": [], "img": p, "arte": [], "gx": [], "gy": []}
                 planos.append(at)
             ant = p
             if (q - at["ini"]) % 5 == 0:
                 _, r = det.detect(cv2.resize(im, (w // 2, h // 2), interpolation=cv2.INTER_AREA))
                 at["rostos"].append((q, [(2 * f[0] / w, 2 * f[1] / h, 2 * f[2] / w, 2 * f[3] / h) for f in (r if r is not None else [])]))
+                if len(at["rostos"][-1][1]) and len(at["gx"]) < 8:
+                    i = im.astype(np.int16)
+                    at["gx"].append(np.pad(np.abs(np.diff(i, axis=1)).max(2) > 14, ((0, 0), (1, 0))))
+                    at["gy"].append(np.pad(np.abs(np.diff(i, axis=0)).max(2) > 14, ((1, 0), (0, 0))))
                 if _tem_arte(im):
                     at["arte"].append(q)
             at["fim"] = q + 1
             at["ult"] = p
             q += 1
+    for p in planos:
+        gx, gy, fs = p.pop("gx"), p.pop("gy"), [max(r, key=lambda f: f[3]) for _, r in p["rostos"] if r]
+        p["janela"] = _janela(np.mean(gx, 0) > 0.6, np.mean(gy, 0) > 0.6, np.median(fs, 0)) if gx else None
     return _separar_arte(planos, fps), q
+
+
+def _janela(gx, gy, rosto):
+    """Professor dentro de uma janela da arte da aula: quatro bordas retas fechando um retângulo em volta do rosto."""
+    h, w = gx.shape
+    fx0, fx1, fy0, fy1 = int(rosto[0] * w), int((rosto[0] + rosto[2]) * w), int(rosto[1] * h), int((rosto[1] + rosto[3]) * h)
+    col = gx[fy0:min(h, fy1 + int(0.2 * h))].mean(0) > 0.85
+    esq, dir_ = np.where(col[:max(0, fx0)])[0][::-1], np.where(col[fx1:])[0] + fx1
+    for x0 in esq[:12]:
+        for x1 in dir_[:12]:
+            if x1 - x0 > 0.75 * w:
+                continue
+            lin = gy[:, x0 + 3:x1 - 3].mean(1) > 0.8
+            for y0 in np.where(lin[:fy0])[0][::-1][:4]:
+                for y1 in np.where(lin[fy1:])[0][-6:] + fy1:
+                    if y1 - y0 > 0.4 * h and min(gx[y0 + 3:y1 - 3, x0].mean(), gx[y0 + 3:y1 - 3, x1].mean()) > 0.8:
+                        return x0 / w, y0 / h, x1 / w, y1 / h
 
 
 def _tem_arte(im):
@@ -238,11 +262,16 @@ def enquadrar(planos, info, fps):
             z = min(max(1.0, 0.19 / fh), 1.4) * (1.13 if alterna else 1.0)
             if p.get("tapa"):                      # a arte começa em 72% da altura: recorta acima dela
                 z = max(z, 1 / 0.7)
+            x0, y0, x1, y1 = p.get("janela") or (0, 0, 1, 1)
+            if p.get("janela"):                    # professor numa janela da arte: o recorte não sai dela
+                x0, y0, x1, y1 = x0 + 0.004, y0 + 0.006, x1 - 0.004, y1 - 0.006
+                z = max(z, max(1 / (y1 - y0), L / A / prop / (x1 - x0)) * (1.13 if alterna else 1.0))
+            y1 = min(y1, 0.72) if p.get("tapa") and y1 - y0 > 0.99 else y1
             cw, ch = L / A / prop / z, 1 / z       # recorte em fração do quadro
             if np.ptp(cx) < 0.12 * cw:             # ele parado, câmera parada
                 cx = [float(np.median(cx))] * len(cx)
-            p["x"] = np.clip(_suave(qs, cx, p["ini"], p["fim"], fps) - cw / 2, 0, 1 - cw)
-            p["y"] = float(np.clip(np.median(cy) - 0.36 * ch, 0, (0.72 if p.get("tapa") else 1) - ch))
+            p["x"] = np.clip(_suave(qs, cx, p["ini"], p["fim"], fps) - cw / 2, x0, x1 - cw)
+            p["y"] = float(np.clip(np.median(cy) - 0.36 * ch, y0, y1 - ch))
             p["cw"], p["ch"] = cw, ch
         ant = p
     return planos
