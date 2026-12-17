@@ -89,12 +89,10 @@ def fila(estado):
             if dur >= 180 and m.get("width", 0) > m.get("height", 1):
                 arqs[f["id"]] = dict(f, dur=dur)
     yt = inventario.canal()
-    for f in arqs.values():
-        nome = _pal(f["name"])
-        f["views"], f["titulo"] = 0, re.sub(r"\.\w{3,4}$", "", f["name"])
-        for v in yt:      # só a duração pode ser coincidência: o título também tem de bater
-            if abs(v["dur"] - f["dur"]) <= 1.5 and len(nome & _pal(v["titulo"])) >= 2:
-                f["views"], f["titulo"], f["yt"] = v["views"] or 0, v["titulo"], v["id"]
+    for f in arqs.values():      # o nome do arquivo quase nunca traz o título: pela duração dá só um palpite, que serve para a ordem
+        f["pares"] = [v for v in yt if abs(v["dur"] - f["dur"]) <= 1.5]
+        f["views"] = max([v["views"] or 0 for v in f["pares"]], default=0)
+        f["titulo"] = re.sub(r"\.\w{3,4}$", "", f["name"])
     feitos = [e for e in estado["videos"].values() if e.get("pronto")]
     vistos, livres = [e["dur"] for e in feitos], []
     for f in sorted(arqs.values(), key=lambda f: f["createdTime"], reverse=True):
@@ -103,7 +101,7 @@ def fila(estado):
             continue
         vistos.append(f["dur"])
         livres.append(f)
-    meio = [f for f in livres if f["id"] in estado["videos"] and "plano" in estado["videos"][f["id"]]]   # começado e não terminado
+    meio = [f for f in livres if "cand" in estado["videos"].get(f["id"], {})]   # começado e não terminado
     novos, vistas, ordem = [f for f in livres if f not in meio], sorted(livres, key=lambda f: -f["views"]), list(meio)
     while novos or vistas:
         for l in (novos, vistas):
@@ -111,9 +109,18 @@ def fila(estado):
                 l.pop(0)
             if l:
                 ordem.append(l.pop(0))
-    print("fonte: %d vídeos longos, %d casados com o canal, %d já feitos, %d na fila" % (
-        len(arqs), sum("yt" in f for f in arqs.values()), len(feitos), len(ordem)))
+    print("fonte: %d vídeos longos, %d com par provável no canal, %d já feitos, %d na fila" % (
+        len(arqs), sum(bool(f["pares"]) for f in arqs.values()), len(feitos), len(ordem)))
     return ordem
+
+
+def identificar(f, pal):
+    """Confirma qual vídeo do canal é este: as palavras do título têm de ter sido ditas nele."""
+    dito = _pal(" ".join(w["w"] for w in pal))
+    notas = sorted(((len(t & dito) / len(t), v["id"], v) for v in f["pares"] for t in [_pal(v["titulo"]) - {"inscre", "jaylto", "direit", "podcas"}] if len(t) >= 2),
+                   key=lambda x: -x[0])
+    if notas and notas[0][0] >= 0.6 and (len(notas) == 1 or notas[0][0] - notas[1][0] >= 0.2):
+        f["titulo"], f["yt"] = notas[0][2]["titulo"], notas[0][1]
 
 
 def descricao(r, f):
@@ -140,15 +147,15 @@ def um_video(f, estado, raiz, guarda):
         if pal is None:
             pal = ia.transcrever(wav, info["dur"], tmp)
             gravar(guarda, f["id"] + ".json", pal)
-        if "plano" not in e:
-            e["plano"] = motor.planejar(pal, info["dur"], [c["titulo"] for c in estado["cortes"]][::-1] + estado["shorts"])
-            gravar(guarda, "estado.json", estado)
+        identificar(f, pal)
+        plano = motor.planejar(pal, info["dur"], [c["titulo"] for c in estado["cortes"]][::-1] + estado["shorts"], e,
+                               lambda: gravar(guarda, "estado.json", estado))
         pcm = montar.ler_wav(wav)
         env = montar.energia(pcm)
         destino = pasta(raiz, "%s | %d" % (MESES[agora.month - 1], agora.year))
-        for n in range(e["subidos"], len(e["plano"])):
+        for n in range(e["subidos"], len(plano)):
             saida = os.path.join(tmp, "c.mp4")
-            r = motor.cortar(video, pcm, env, pal, info, e["plano"][n], len(estado["cortes"]), saida, f["titulo"])
+            r = motor.cortar(video, pcm, env, pal, info, plano[n], len(estado["cortes"]), saida, f["titulo"])
             nome = re.sub(r'[\\/:*?"<>|]+', "", r["titulo"]).strip()
             subir(saida, {"name": nome + ".mp4", "parents": [destino], "description": descricao(r, f),
                           "properties": {"secao": "corte", "robo": "cortes", "origem": f["id"]}})
@@ -157,7 +164,8 @@ def um_video(f, estado, raiz, guarda):
             gravar(guarda, "estado.json", estado)
             print("  corte %d: %.0f s, %d emendas, %d planos, %s" % (n + 1, r["dur"], r["emendas"], r["planos"], r["tipos"]), flush=True)
         e["pronto"] = True
-        e.pop("plano")
+        for k in ("cand", "escolhidos", "bons", "vistos"):
+            e.pop(k, None)
         gravar(guarda, "estado.json", estado)
 
 
@@ -188,6 +196,7 @@ def main():
             print("falhou: %s em %s" % (type(x).__name__, " < ".join("%s:%d" % (q.name, q.lineno) for q in reversed(traceback.extract_tb(x.__traceback__)[-4:]))))
             if isinstance(x, RuntimeError):
                 print("  " + re.sub(r"\S{20,}", "…", str(x))[:120])
+    print("pedidos à IA: " + ", ".join("%s %d" % (k.split("-")[-1], v) for k, v in ia.PEDIDOS.items()))
     print("fim: %d vídeos feitos, %d falhas, %d cortes no total" % (feitos, falhas, len(estado["cortes"])))
     sys.exit(1 if falhas and not feitos else 0)
 

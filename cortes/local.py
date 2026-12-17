@@ -18,7 +18,7 @@ def guardado(nome, fazer):
 
 
 pal = guardado("pal.json", lambda: ia.transcrever(wav, info["dur"], saida))
-cortes = guardado("plano.json", lambda: motor.planejar(pal, info["dur"], []))
+cortes = guardado("plano.json", lambda: motor.planejar(pal, info["dur"], [], {}))
 pcm = montar.ler_wav(wav)
 env = montar.energia(pcm)
 for n, c in enumerate(cortes):

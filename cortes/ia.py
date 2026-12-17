@@ -4,13 +4,14 @@ import requests
 
 BASE = os.environ.get("GROQ_BASE", "https://api.groq.com/openai/v1")
 CHAVE = os.environ.get("GROQ_KEY", "")
-FORTE, LEVE = "openai/gpt-oss-120b", "openai/gpt-oss-20b"
+# Cada modelo tem cota própria. A do forte é de 100 pedidos por dia para a casa inteira: aqui ele só decide, apara, escreve e
+# audita; varrer o vídeo e a conferência simples ficam com o leve. TETO_FORTE impede a rodada de deixar as outras ferramentas sem.
+FORTE, LEVE = os.environ.get("MODELO_FORTE") or "openai/gpt-oss-120b", "openai/gpt-oss-20b"
+TETO_FORTE = int(os.environ.get("TETO_FORTE") or 40)
+PEDIDOS = {}
 VOCAB = ("Jaylton Lopes Jr., inventário extrajudicial, ITCMD, usucapião, de cujus, espólio, inventariante, meação, "
          "legítima, quinhão, cessão de direitos hereditários, formal de partilha, arrolamento, sonegados, colação, "
          "testamenteiro, propter rem, CPC, STJ, STF, tabelião, matrícula, imitir na posse, embargos, agravo.")
-
-
-GASTO = [0]          # tokens de texto: a cota (200 mil por dia) é dividida com as outras ferramentas da casa
 
 
 class SemCota(Exception):
@@ -35,14 +36,15 @@ def _pedir(rota, montar, teto=240):
             return {}                  # o rascunho comeu o espaço da resposta: quem chamou tenta com mais folga
         if not r.ok:
             raise RuntimeError("Groq %d: %s" % (r.status_code, r.text[:200]))
-        d = r.json()
-        GASTO[0] += (d.get("usage") or {}).get("total_tokens", 0)
-        return d
+        return r.json()
     raise SemCota("Groq não respondeu depois de 12 tentativas")
 
 
 def chat(sistema, usuario, modelo=FORTE, teto=2600, esforco="low", calor=0.3):
     for tent in range(3):
+        if modelo == FORTE != LEVE and PEDIDOS.get(modelo, 0) >= TETO_FORTE:
+            raise SemCota("teto de %d pedidos da rodada" % TETO_FORTE)
+        PEDIDOS[modelo] = PEDIDOS.get(modelo, 0) + 1
         d = _pedir("/chat/completions", lambda: {"json": {
             "model": modelo, "temperature": calor, "max_tokens": teto, "reasoning_effort": esforco,
             "response_format": {"type": "json_object"},
@@ -195,8 +197,8 @@ def candidatos(fr, dur):
 
 Você recebe um pedaço da transcrição com frases numeradas. Devolva SÓ JSON:
 {"trechos":[{"ini":nº da primeira frase,"fim":nº da última frase,"pergunta":"a pergunta que o trecho responde, como uma pessoa comum faria","angulo":"pergunta|erro|passo|conceito|caso|alerta|opiniao","gancho":nota 0-10 da primeira frase,"sozinho":nota 0-10 de quanto se entende sem o resto,"interesse":nota 0-10 de quanto alguém mandaria isso para um parente ou colega}]}
-Traga de 2 a 4 trechos, os melhores desta parte, cada um sobre uma pergunta diferente. Comece na frase que arma o caso ou a pergunta e só
-termine depois da resposta completa. Trecho de um exemplo inteiro vale mais que pedaço de teoria. Dê notas que separem o ótimo do comum.""", txt)
+Traga de 3 a 5 trechos, os melhores desta parte, cada um sobre uma pergunta diferente. Comece na frase que arma o caso ou a pergunta e só
+termine depois da resposta completa. Trecho de um exemplo inteiro vale mais que pedaço de teoria. Dê notas que separem o ótimo do comum.""", txt, LEVE, 3000, "medium")
             validos = {f["n"] for f in jan}
             for c in d.get("trechos", []):
                 try:
@@ -297,7 +299,7 @@ repetição, gagueira e pontuação. Recuse SÓ por defeito grave:
 - fala de um caso, pessoa ou documento apresentado antes e que aqui ninguém sabe qual é;
 - começa no meio de uma ideia, sem dar para saber o assunto nos primeiros 8 segundos;
 - tem frase sem sentido nenhum.
-Devolva SÓ JSON {"pronto":true|false,"defeito":"vazio se pronto; senão, qual é e em que frase, em até 30 palavras"}""", texto, teto=2000)
+Devolva SÓ JSON {"pronto":true|false,"defeito":"vazio se pronto; senão, qual é e em que frase, em até 30 palavras"}""", texto, LEVE, 2400, "medium")
     return "" if d.get("pronto", True) else str(d.get("defeito") or "não se entende sozinho")
 
 
@@ -323,7 +325,7 @@ OUVIU errado, quando a frase fica sem sentido jurídico e o termo certo soa pare
 "julgar em procedente" → "julgar improcedente"; "parte altura" → "parte autora"; "nos aulas" → "nos autos"; "tabeliã o" → "tabelião".
 Não mexa no jeito de falar, em repetição, em concordância nem em pontuação, e não troque por sinônimo.
 "de" é o pedaço exato como está no texto, com 1 a 5 palavras; "para" é como fica esse mesmo pedaço.
-Devolva SÓ JSON {"trocas":[{"de":"...","para":"..."}]}. Lista vazia se estiver tudo certo.""", texto, teto=2600, esforco="medium")
+Devolva SÓ JSON {"trocas":[{"de":"...","para":"..."}]}. Lista vazia se estiver tudo certo.""", texto, LEVE, 2600, "medium")
     fixas = [(m[0], certo) for erro, certo in CERTAS for m in re.finditer(erro, texto, flags=re.I)]
     return fixas + [(str(t["de"]).strip(), str(t["para"]).strip()) for t in d.get("trocas", [])
                     if isinstance(t, dict) and t.get("de") and t.get("para") and t["de"] != t["para"] and len(str(t["de"]).split()) <= 5

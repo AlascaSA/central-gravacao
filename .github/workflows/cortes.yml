@@ -28,5 +28,6 @@ jobs:
       - run: python3 cortes/robo.py
         env:
           QUANTOS: ${{ inputs.quantos || (github.event_name == 'push' && '1') || '2' }}
+          MODELO_FORTE: ${{ github.event_name == 'push' && 'openai/gpt-oss-20b' || '' }}   # teste do caminho: não gasta a cota do forte
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
           GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
